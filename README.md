@@ -4,8 +4,7 @@ Edit with the keyboard and the mouse wheel — no clicking, no dragging.
 
 Hold a key and roll the wheel over the image to move that slider. It's the fast
 path for high-volume editing: one hand on the keyboard, one on the wheel, and you
-never reach for a slider handle. Capture One ships this natively; Speed Edit
-brings it to Safelight.
+never reach for a slider handle.
 
 ## How to use it
 
@@ -15,8 +14,10 @@ brings it to Safelight.
    image showing the slider and its live value.
 4. **Release** the key. The whole scrub lands as a single undo step.
 
-Hold **Shift** while scrolling for fine steps. It works anywhere over the Develop
-view while the key is held, not just on the image — you don't have to aim.
+Hold **Shift** while scrolling for fine steps: press the slider's key first, then
+Shift. The wheel moves the slider anywhere over the image while the key is held.
+A scrub always lands on the slider's own step, so the panel moves with the
+photo; fine notches add up until they make a whole step.
 
 ## Default bindings
 
@@ -24,14 +25,14 @@ view while the key is held, not just on the image — you don't have to aim.
 |-----|-------------|-----|-------------|
 | `A` | Exposure    | `T` | Temperature |
 | `Z` | Contrast    | `Y` | Tint        |
-| `H` | Highlights  | `V` | Vibrance    |
-| `S` | Shadows     | `C` | Saturation  |
+| `H` | Highlights  | `I` | Vibrance    |
+| `L` | Shadows     | `C` | Saturation  |
 | `W` | Whites      | `Q` | Clarity     |
-| `B` | Blacks      | `E` | Dehaze      |
+| `N` | Blacks      | `E` | Dehaze      |
 | `R` | Texture     |     |             |
 
-These avoid the keys Develop already uses (`G`, `D`, `F`, `J`, `O`, `[`, `]`,
-`Tab`). Sharpening is also available to map.
+These stay clear of Safelight's own bare keys and of other extensions' default
+keys. Sharpening is also available to map.
 
 ## Configure it
 
@@ -43,7 +44,10 @@ These avoid the keys Develop already uses (`G`, `D`, `F`, `J`, `O`, `[`, `]`,
 - **Fine-step multiplier (Shift)** — how small a fine step is (default `0.2`).
 - **Key bindings** — remap any key to any slider and set its step-per-notch.
   Click a key cell and press the key you want; pick the slider; tweak the step.
-  Duplicate keys and keys already used by Develop are flagged.
+  A key another shortcut already uses is flagged, as in Preferences ▸ Shortcuts.
+
+Each binding is also a shortcut in **Preferences ▸ Shortcuts** ("Scrub
+Exposure", …), where it can be rebound or reset like any other.
 
 The slider list also includes scrubbable sliders contributed by **other installed
 extensions** (any float/int control with a declared range), when your Safelight
@@ -54,15 +58,16 @@ goes inert and is marked *unavailable* until it returns.
 
 - Each notch calls the **same** Develop control the built-in sliders use, so the
   panels and histogram update live as you scroll.
+- Scrubs always move the **photo's own** sliders, even while a mask's Adjust
+  tab is open: a mask's values are left alone.
 - It's **view-and-value only**: it never touches the render path, thumbnails or
   export. What you scrub is exactly what you could have moved by hand.
-- Bare keys only — `Ctrl`/`Cmd`/`Alt` combinations are left alone, so your other
-  shortcuts (Undo, etc.) keep working while editing.
+- Safelight's own shortcuts come first: a key one of them uses never starts a
+  scrub, and keys typed into a text field are left to the field.
 
 ## Requirements
 
-Safelight with the extension settings + `develop-canvas-overlay` slot APIs
-(`minAppVersion` 3.2.0).
+Safelight 3.2.9 or later, for hold shortcuts (`minAppVersion` 3.2.9).
 
 ## Licence
 

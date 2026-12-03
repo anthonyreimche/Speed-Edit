@@ -1,74 +1,74 @@
 // Speed Edit for Safelight
 // Copyright (c) 2026 Anthony Reimche. MIT License.
-//
-// Keyboard + mouse-wheel scrubbing for the Develop adjustments — no clicking,
-// no dragging. Hold a bound key and roll the wheel over the image to push that
-// slider: A = Exposure, Z = Contrast, S = Shadows, H = Highlights, and so on.
-// Release the key to drop the change into one undo step. Every binding (key,
-// target slider and step-per-notch) is remappable in Preferences ▸ Speed Edit.
-//
-// Why a wheel and not click-drag: it's the fast path for high-volume editing.
-// You keep one hand on the keyboard, one on the wheel, and never reach for a
-// slider handle. Capture One ships this natively; this brings it to Safelight.
-//
-// How it stays honest: each notch just calls the SAME develop-store setParam the
-// built-in sliders call (live preview), then releasing the key commitEdits the
-// scrub session to history. It never touches the render path, thumbnails or
-// export — it only moves the values you could have moved by hand.
 
 // ── Adjustable parameters ─────────────────────────────────────────────────────
-// Every scalar develop slider Speed Edit can drive. step = default change per
-// wheel notch; decimals/signed/unit control the on-screen readout. These mirror
-// the ranges the built-in panels enforce.
+// Every scalar develop slider Speed Edit can drive. signed/unit control the
+// on-screen readout; decimals is its fallback when core reports no step. The range and the step are core's own
+// (api.develop.controls), so a scrub stops and lands where the panel's slider
+// does; step here is only a coarser default notch than core's step.
 const PARAMS = {
-  exposure:    { label: "Exposure",    min: -5,    max: 5,     step: 0.05, decimals: 2, signed: true,  unit: "EV" },
-  contrast:    { label: "Contrast",    min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  highlights:  { label: "Highlights",  min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  shadows:     { label: "Shadows",     min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  whites:      { label: "Whites",      min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  blacks:      { label: "Blacks",      min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  texture:     { label: "Texture",     min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  clarity:     { label: "Clarity",     min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  dehaze:      { label: "Dehaze",      min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  vibrance:    { label: "Vibrance",    min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  saturation:  { label: "Saturation",  min: -100,  max: 100,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  temperature: { label: "Temperature", min: 2000,  max: 50000, step: 50,   decimals: 0, signed: false, unit: "K" },
-  tint:        { label: "Tint",        min: -150,  max: 150,   step: 1,    decimals: 0, signed: true,  unit: "" },
-  sharpening:  { label: "Sharpening",  min: 0,     max: 100,   step: 1,    decimals: 0, signed: false, unit: "" },
+  exposure:    { label: "Exposure",    step: 0.1,  decimals: 2, signed: true,  unit: "EV" },
+  contrast:    { label: "Contrast",    step: 1,    decimals: 0, signed: true,  unit: "" },
+  highlights:  { label: "Highlights",  step: 1,    decimals: 0, signed: true,  unit: "" },
+  shadows:     { label: "Shadows",     step: 1,    decimals: 0, signed: true,  unit: "" },
+  whites:      { label: "Whites",      step: 1,    decimals: 0, signed: true,  unit: "" },
+  blacks:      { label: "Blacks",      step: 1,    decimals: 0, signed: true,  unit: "" },
+  texture:     { label: "Texture",     step: 1,    decimals: 0, signed: true,  unit: "" },
+  clarity:     { label: "Clarity",     step: 1,    decimals: 0, signed: true,  unit: "" },
+  dehaze:      { label: "Dehaze",      step: 1,    decimals: 0, signed: true,  unit: "" },
+  vibrance:    { label: "Vibrance",    step: 1,    decimals: 0, signed: true,  unit: "" },
+  saturation:  { label: "Saturation",  step: 1,    decimals: 0, signed: true,  unit: "" },
+  temperature: { label: "Temperature", step: 50,   decimals: 0, signed: false, unit: "K" },
+  tint:        { label: "Tint",        step: 1,    decimals: 0, signed: true,  unit: "" },
+  sharpening:  { label: "Sharpening",  step: 1,    decimals: 0, signed: false, unit: "" },
 };
 
-// Sensible mnemonic defaults that DON'T collide with Develop's built-in
-// single-key shortcuts (G D F Tab J O [ ]). A = Exposure and Z = Contrast match
-// the request; the rest follow the Basic + White Balance panel order.
+// `key` is only the default combo of the binding's shortcut: a rebind lives in
+// core's shortcut store under the action id, so `id` must outlive edits to the row.
 const DEFAULT_BINDINGS = [
-  { key: "A", param: "exposure" },
-  { key: "Z", param: "contrast" },
-  { key: "H", param: "highlights" },
-  { key: "S", param: "shadows" },
-  { key: "W", param: "whites" },
-  { key: "B", param: "blacks" },
-  { key: "T", param: "temperature" },
-  { key: "Y", param: "tint" },
-  { key: "V", param: "vibrance" },
-  { key: "C", param: "saturation" },
-  { key: "Q", param: "clarity" },
-  { key: "E", param: "dehaze" },
-  { key: "R", param: "texture" },
+  { id: "exposure", key: "A", param: "exposure" },
+  { id: "contrast", key: "Z", param: "contrast" },
+  { id: "highlights", key: "H", param: "highlights" },
+  { id: "shadows", key: "L", param: "shadows" },
+  { id: "whites", key: "W", param: "whites" },
+  { id: "blacks", key: "N", param: "blacks" },
+  { id: "temperature", key: "T", param: "temperature" },
+  { id: "tint", key: "Y", param: "tint" },
+  { id: "vibrance", key: "I", param: "vibrance" },
+  { id: "saturation", key: "C", param: "saturation" },
+  { id: "clarity", key: "Q", param: "clarity" },
+  { id: "dehaze", key: "E", param: "dehaze" },
+  { id: "texture", key: "R", param: "texture" },
 ];
 
 const CFG_DEFAULTS = { enabled: true, invert: false, showHud: true, fineFactor: 0.2 };
 const SLOT_ID = "speed-edit.hud";
+const ACTION_PREFIX = "speed-edit.scrub.";
+
+let idSeq = 0;
+function freshId(base, taken) {
+  let id;
+  do { id = base + "-" + Date.now().toString(36) + (idSeq++).toString(36); } while (taken.has(id));
+  return id;
+}
+function withIds(list) {
+  const taken = new Set(list.map((b) => b && b.id).filter(Boolean));
+  return list.map((b) => {
+    if (!b || b.id) return b;
+    const id = freshId(b.param || "binding", taken);
+    taken.add(id);
+    return { ...b, id };
+  });
+}
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+// The slider's own step, or failing that the smallest the readout can show. A
+// notch below it moves the photo without moving the panel; one at or below zero
+// would leave the key dead or quietly flip the wheel.
+function minStep(meta) { return meta.gridStep > 0 ? meta.gridStep : Math.pow(10, -meta.decimals); }
 function normKey(k) { return typeof k === "string" && k.length === 1 ? k.toUpperCase() : k; }
-function eventKey(e) { return normKey(e.key); }
-function isEditable(t) {
-  if (!t || !t.tagName) return false;
-  const tag = t.tagName;
-  return !!t.isContentEditable || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-}
 function fmtVal(meta, v) {
-  let s = meta.decimals > 0 ? v.toFixed(meta.decimals) : String(Math.round(v));
+  let s = String(meta.decimals > 0 ? Number(v.toFixed(meta.decimals)) : Math.round(v));
   if (meta.signed && v > 0) s = "+" + s;
   return meta.unit ? s + " " + meta.unit : s;
 }
@@ -94,47 +94,50 @@ let cleanup = null;
 export function activate(api) {
   const React = api.react;
   const h = React.createElement;
-  const { Button, Select, NumberInput, Toggle, tokens } = api.ui;
+  const { Button, Select, NumberInput, Toggle, Badge, Stack, Row, Section, Field, tokens } = api.ui;
+  const { ShortcutField } = api.components;
   const useDevelopStore = api.stores.useDevelopStore;
 
-  // Core's structured "nested" sliders (vignette/grain/…) routed through setParam
-  // by the host — they live inside a param object so a plain setParam can't reach
-  // them.
   const da = api.develop.adjustments;
 
   // ── runtime state ───────────────────────────────────────────────────────────
   let cfg = { ...CFG_DEFAULTS };
-  let bindings = new Map();      // normalized KEY -> { key, param, step? }
-  const held = new Set();        // bound keys currently pressed (insertion order)
-  let activeKey = null;          // most-recently-pressed held key drives the wheel
+  let bindings = new Map();      // row id -> { id, key, param, step? }
+  const held = new Set();        // row ids whose keys are down (insertion order)
+  let activeId = null;           // the most recently pressed held binding drives the wheel
   let accum = 0;                 // sub-step accumulator (smooth trackpads / fine mode)
   let accumParam = null;
   let hudRoot = null;            // the HUD's element, mounted while the Develop canvas is on screen
-  let capturing = false;         // a Preferences key-capture is listening — stand down
+  const registered = new Map();  // action id -> "label|default combo" as last registered
   let commitDirty = false, commitLabel = "Speed Edit";
   let hideTimer = null;
 
-  const hud = makeStore(React, { on: false, label: "", value: "", sub: "" });
+  const hud = makeStore(React, { on: false, label: "", value: "" });
 
   function loadConfig() {
     cfg.enabled = !!api.settings.get("enabled", CFG_DEFAULTS.enabled);
     cfg.invert = !!api.settings.get("invert", CFG_DEFAULTS.invert);
     cfg.showHud = !!api.settings.get("showHud", CFG_DEFAULTS.showHud);
     cfg.fineFactor = clamp(Number(api.settings.get("fineFactor", CFG_DEFAULTS.fineFactor)) || CFG_DEFAULTS.fineFactor, 0.02, 1);
-    const raw = api.settings.get("bindings", null);
+    let raw = api.settings.get("bindings", null);
+    if (Array.isArray(raw) && raw.some((b) => b && !b.id)) {
+      raw = withIds(raw);
+      api.settings.set("bindings", raw);
+    }
     const list = Array.isArray(raw) ? raw : DEFAULT_BINDINGS;
     bindings = new Map();
     for (const b of list) {
-      // Keep any keyed entry; the target (core param OR an extension uniform) is
-      // resolved lazily so a binding survives the extension that owns it loading
-      // after us — or being momentarily absent.
-      if (!b || !b.key || !b.param) continue;
-      const k = normKey(b.key);
-      bindings.set(k, { key: k, param: b.param, step: typeof b.step === "number" ? b.step : undefined });
+      // Keep any entry with a target; the target (core param OR an extension
+      // uniform) is resolved lazily so a binding survives the extension that
+      // owns it loading after us — or being momentarily absent.
+      if (!b || !b.id || !b.param) continue;
+      bindings.set(b.id, {
+        id: b.id, key: b.key ? normKey(b.key) : "", param: b.param,
+        step: typeof b.step === "number" && b.step > 0 ? b.step : undefined,
+      });
     }
+    syncShortcuts();
   }
-  loadConfig();
-  const offSettings = api.settings.onChange(() => loadConfig());
 
   // ── target resolution (built-in params + other extensions' sliders) ───────────
   // Built-in scalars live on the develop store's `params`; extension sliders are
@@ -159,7 +162,7 @@ export function activate(api) {
           // HUD label is qualified ("Vignette · Amount"); the dropdown item
           // stays short ("Amount") under its group heading.
           label: a.group ? a.group + " · " + a.label : a.label,
-          group: a.group, min: a.min, max: a.max, step: a.step,
+          group: a.group, min: a.min, max: a.max, step: a.step, gridStep: a.step,
           decimals: a.step < 1 ? decimalsForStep(a.step) : 0,
           signed: a.min < 0, unit: "", adj: true, def: a.default,
         });
@@ -167,9 +170,28 @@ export function activate(api) {
     } catch (_) {}
     return _adjMap;
   }
+  const _coreMeta = new Map();
+  function coreMeta(param) {
+    let meta = _coreMeta.get(param);
+    if (!meta) {
+      const range = api.develop.controls.get(param);
+      const gridStep = range && range.step > 0 ? range.step : null;
+      meta = {
+        ...PARAMS[param],
+        min: range && typeof range.min === "number" ? range.min : null,
+        max: range && typeof range.max === "number" ? range.max : null,
+        gridStep,
+        // Every scrub lands on core's step, so print the places that step
+        // can show: Exposure's 0.1 reads +0.3, as the Basic panel prints it.
+        decimals: gridStep ? decimalsForStep(gridStep) : PARAMS[param].decimals,
+        step: gridStep ? Math.max(PARAMS[param].step, gridStep) : PARAMS[param].step,
+      };
+      _coreMeta.set(param, meta);
+    }
+    return meta;
+  }
   function metaFor(param) {
-    const core = PARAMS[param];
-    if (core) return core;
+    if (PARAMS[param]) return coreMeta(param);
     const adj = adjMap().get(param);
     if (adj) return adj;
     const d = descriptorFor(param);
@@ -190,6 +212,7 @@ export function activate(api) {
       min: r ? r.min : null,
       max: r ? r.max : null,
       step,
+      gridStep: r && r.step > 0 ? r.step : null,
       decimals: isInt ? 0 : decimalsForStep(step),
       signed: r ? r.min < 0 : true,
       unit: "",
@@ -210,7 +233,6 @@ export function activate(api) {
     if (meta.dynamic) ds.setDynParam(param, value);
     else ds.setParam(param, value);
   }
-  // Prettify an id segment (last "/" or "." part) into a display word.
   function prettyId(s) {
     const seg = String(s || "").split("/").pop().split(".").pop().replace(/[-_]/g, " ").trim();
     return seg ? seg.replace(/\b\w/g, (c) => c.toUpperCase()) : "";
@@ -227,24 +249,47 @@ export function activate(api) {
     return ext || stage || "Extension";
   }
 
-  // Bare keys the LIVE shortcuts already use while editing (General + Develop;
-  // Library shortcuts don't fire in Develop), read from core so this never goes
-  // stale when bindings change or the user remaps. KEY -> action label.
-  function reservedKeyMap() {
-    const out = new Map();
-    try {
-      for (const b of api.keybindings.list() || []) {
-        if (b.category !== "General" && b.category !== "Develop") continue;
-        if (!b.combo || b.combo.includes("+")) continue; // bare single keys only
-        out.set(normKey(b.combo), b.label || b.id);
-      }
-    } catch (_) {}
-    return out;
+  function labelFor(param) {
+    const meta = metaFor(param);
+    return meta ? meta.label : prettyId(param);
+  }
+
+  // ── shortcuts: one hold action per binding, dispatched by core ────────────────
+  // Re-registering an unchanged action would repeat core's clash warning on
+  // every settings change, so only new or changed ones are sent.
+  function syncShortcuts() {
+    const want = new Map();
+    // A second binding to one slider is numbered, so the Shortcuts page can
+    // tell the two apart.
+    const labelOf = new Map();
+    const seen = new Map();
+    if (cfg.enabled) for (const b of bindings.values()) {
+      want.set(ACTION_PREFIX + b.id, b);
+      const n = (seen.get(b.param) || 0) + 1;
+      seen.set(b.param, n);
+      labelOf.set(b.id, "Scrub " + labelFor(b.param) + (n > 1 ? " (" + n + ")" : ""));
+    }
+    for (const id of [...registered.keys()]) {
+      if (want.has(id)) continue;
+      registered.delete(id);
+      api.unregisterKeybinding(id);
+    }
+    for (const [id, b] of want) {
+      const label = labelOf.get(b.id);
+      const sig = label + "|" + b.key;
+      if (registered.get(id) === sig) continue;
+      registered.set(id, sig);
+      api.registerKeybinding({
+        id, label, category: "Develop", defaultCombo: b.key, kind: "hold",
+        handler: () => press(b.id),
+        onRelease: () => release(b.id),
+      });
+    }
   }
 
   // ── history commit (one undo step per scrub session) ─────────────────────────
-  // A session ends on key release, on a switch to another key, or on window
-  // blur, which stands in for a key-up the window never receives.
+  // A session ends on key release, on a switch to another key, or when core
+  // releases the key for a key-up the window never receives.
   function flushCommit() {
     if (commitDirty) {
       commitDirty = false;
@@ -268,53 +313,40 @@ export function activate(api) {
   // ── HUD ──────────────────────────────────────────────────────────────────────
   function cancelHide() { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } }
   function hideHudSoon() { cancelHide(); hideTimer = setTimeout(() => { hud.set({ on: false }); hideTimer = null; }, 750); }
-  function showHud(meta, value, withHint) {
+  function showHud(meta, value) {
     if (!cfg.showHud) return;
     cancelHide();
-    hud.set({
-      on: true,
-      label: meta.label,
-      value: fmtVal(meta, value),
-      sub: withHint ? "scroll to adjust · Shift = fine" : "",
-    });
+    hud.set({ on: true, label: meta.label, value: fmtVal(meta, value) });
   }
 
   // ── input handlers ────────────────────────────────────────────────────────────
-  function onKeyDown(e) {
-    if (!cfg.enabled || capturing) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return; // bare key (Shift allowed for fine)
-    if (isEditable(e.target)) return;
-    const k = eventKey(e);
-    const b = bindings.get(k);
+  function press(id) {
+    const b = bindings.get(id);
     if (!b) return;
-
-    if (e.repeat && held.has(k)) { activeKey = k; cancelHide(); return; }
-
-    held.add(k);
-    if (activeKey !== k) {
+    held.add(id);
+    if (activeId !== id) {
       flushCommit();          // a new key starts a new scrub session
       accum = 0;
       accumParam = b.param;
     }
-    activeKey = k;
+    activeId = id;
     const meta = metaFor(b.param);
-    if (canvasMounted() && meta) showHud(meta, readVal(b.param, meta), true);
+    if (canvasMounted() && meta) showHud(meta, readVal(b.param, meta));
   }
 
-  function onKeyUp(e) {
-    const k = eventKey(e);
-    if (!held.has(k)) return;
-    held.delete(k);
-    if (activeKey === k) {
+  function release(id) {
+    if (!held.has(id)) return;
+    held.delete(id);
+    if (activeId === id) {
       flushCommit();
       const rest = [...held];
-      activeKey = rest.length ? rest[rest.length - 1] : null;
-      if (activeKey) {
-        const b = bindings.get(activeKey);
+      activeId = rest.length ? rest[rest.length - 1] : null;
+      if (activeId) {
+        const b = bindings.get(activeId);
         accum = 0;
         accumParam = b ? b.param : null;
         const meta = b ? metaFor(b.param) : null;
-        if (meta && canvasMounted()) showHud(meta, readVal(b.param, meta), true);
+        if (meta && canvasMounted()) showHud(meta, readVal(b.param, meta));
       } else {
         hideHudSoon();
       }
@@ -322,9 +354,9 @@ export function activate(api) {
   }
 
   function onWheel(e) {
-    if (!cfg.enabled || capturing || !activeKey || !overCanvas(e.target)) return;
+    if (!cfg.enabled || !activeId || !overCanvas(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return; // leave system/zoom gestures alone
-    const b = bindings.get(activeKey);
+    const b = bindings.get(activeId);
     if (!b) return;
     const meta = metaFor(b.param);
     if (!meta) return;
@@ -347,13 +379,14 @@ export function activate(api) {
     if (accumParam !== b.param) { flushCommit(); accumParam = b.param; accum = 0; }
     accum += delta;
 
-    // Emit whole display-units; carry the remainder so fine mode and smooth
-    // trackpads still move integer sliders predictably.
+    // Emit whole slider steps; carry the remainder so fine mode, smooth
+    // trackpads and small saved notches still land where the panel's slider can.
+    const grid = minStep(meta);
     const scale = Math.pow(10, meta.decimals);
-    let applied = meta.decimals > 0
-      ? Math.round(accum * scale) / scale
-      : (accum >= 0 ? Math.floor(accum) : Math.ceil(accum));
-    if (applied === 0) return;
+    const units = accum / grid;
+    const whole = units >= 0 ? Math.floor(units + 1e-9) : Math.ceil(units - 1e-9);
+    if (whole === 0) return;
+    const applied = whole * grid;
     accum -= applied;
 
     const cur = readVal(b.param, meta);
@@ -365,21 +398,14 @@ export function activate(api) {
       writeVal(b.param, next, meta);
       markDirty(meta.label);
     }
-    showHud(meta, next, false);
-  }
-
-  function onBlur() {
-    held.clear();
-    activeKey = null;
-    flushCommit();
-    hud.set({ on: false });
+    showHud(meta, next);
   }
 
   const wheelOpts = { capture: true, passive: false };
-  window.addEventListener("keydown", onKeyDown, true);
-  window.addEventListener("keyup", onKeyUp, true);
   window.addEventListener("wheel", onWheel, wheelOpts);
-  window.addEventListener("blur", onBlur);
+
+  loadConfig();
+  const offSettings = api.settings.onChange(() => loadConfig());
 
   // ── HUD overlay (rendered over the Develop canvas) ────────────────────────────
   const setHudRoot = (el) => { hudRoot = el; };
@@ -391,13 +417,11 @@ export function activate(api) {
   };
   const hudInner = {
     display: "flex", alignItems: "baseline", gap: "7px", padding: "4px 9px",
-    borderRadius: "7px", border: `1px solid ${tokens.border}`,
+    borderRadius: "7px", border: `1px solid ${tokens.border}`, boxShadow: tokens.shadowOverlay,
     background: `color-mix(in srgb, ${tokens.surface2} 88%, transparent)`,
-    boxShadow: "0 3px 12px rgba(0,0,0,0.3)", backdropFilter: "blur(6px)",
+    backdropFilter: "blur(6px)",
   };
-  const hudLabel = { fontSize: "9px", letterSpacing: "0.05em", textTransform: "uppercase", color: tokens.textSecondary };
-  const hudValue = { fontSize: "13px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tokens.textPrimary };
-  const hudSub = { fontSize: "9px", color: tokens.textMuted };
+  const hudValue = { fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tokens.textPrimary };
 
   function Hud() {
     const st = hud.use();
@@ -405,68 +429,55 @@ export function activate(api) {
     if (!cfg.showHud || !st.on) return h("div", { ref: setHudRoot, style: hudAnchor });
     return h("div", { ref: setHudRoot, style: hudAnchor },
       h("div", { style: hudWrap },
-        h("div", { style: hudInner },
-          h("span", { style: hudLabel }, st.label),
+        // Nothing above the overlay sets a size, so unsized text would render
+        // at 16px; core's own canvas notices use this class.
+        h("div", { className: "text-[11px]", style: hudInner },
+          h(Badge, null, st.label),
           h("span", { style: hudValue }, st.value),
         ),
-        st.sub ? h("div", { style: hudSub }, st.sub) : null,
       ),
     );
   }
   api.registerSlot({ id: SLOT_ID, slot: "develop-canvas-overlay", component: Hud, order: 1000 });
 
   // ── Preferences ▸ Speed Edit ──────────────────────────────────────────────────
-  function KeyCapture({ value, onCapture }) {
-    const [armed, setArmed] = React.useState(false);
-    React.useEffect(() => {
-      if (!armed) return;
-      capturing = true;
-      const handler = (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const k = ev.key;
-        if (k === "Control" || k === "Shift" || k === "Alt" || k === "Meta") return;
-        if (k !== "Escape") onCapture(normKey(k));
-        setArmed(false);
-      };
-      window.addEventListener("keydown", handler, true);
-      return () => { window.removeEventListener("keydown", handler, true); capturing = false; };
-    }, [armed]);
-    return h(
-      Button,
-      { variant: armed ? "primary" : "secondary", size: "sm", active: armed, onClick: () => setArmed((a) => !a), style: { minWidth: "62px", flex: "0 0 auto", fontFamily: tokens.fontMono } },
-      armed ? "press…" : (value || "—"),
-    );
-  }
-
+  // One width for every key cell (in em, so Larger text widens it too), right
+  // aligned as the Shortcuts page sets them, so the sliders line up row to row.
+  const keyCell = { flex: "0 0 auto", minWidth: "9em", display: "flex", justifyContent: "flex-end" };
   function Settings() {
     const [, bump] = React.useReducer((x) => x + 1, 0);
     React.useEffect(() => api.settings.onChange(() => bump()), []);
+    // Another extension's slider may have registered since its binding did, so
+    // its shortcut's label can now name the stage.
+    React.useEffect(() => { syncShortcuts(); });
 
     const enabled = !!api.settings.get("enabled", CFG_DEFAULTS.enabled);
     const invert = !!api.settings.get("invert", CFG_DEFAULTS.invert);
     const showHud = !!api.settings.get("showHud", CFG_DEFAULTS.showHud);
     const fineFactor = Number(api.settings.get("fineFactor", CFG_DEFAULTS.fineFactor)) || CFG_DEFAULTS.fineFactor;
     const rawBindings = api.settings.get("bindings", null);
-    const list = (Array.isArray(rawBindings) ? rawBindings : DEFAULT_BINDINGS).map((b) => ({ ...b }));
+    const list = withIds((Array.isArray(rawBindings) ? rawBindings : DEFAULT_BINDINGS).filter(Boolean));
 
     const saveList = (next) => api.settings.set("bindings", next);
     const setRow = (i, patch) => { const next = list.map((b, j) => (j === i ? { ...b, ...patch } : b)); saveList(next); };
     const removeRow = (i) => saveList(list.filter((_, j) => j !== i));
-    const addRow = () => saveList([...list, { key: "", param: "exposure" }]);
+    const ids = () => new Set(list.map((b) => b.id));
+    const addRow = () => saveList([...list, { id: freshId("binding", ids()), param: "exposure" }]);
+    // Fresh ids, so a rebind of an old default doesn't outlive the reset.
+    const resetRows = () => {
+      const taken = ids();
+      saveList(DEFAULT_BINDINGS.map((b) => {
+        const id = freshId(b.param, taken);
+        taken.add(id);
+        return { ...b, id };
+      }));
+    };
 
-    // Flag a key bound on more than one row (last one wins at runtime).
-    const counts = {};
-    for (const b of list) if (b.key) counts[normKey(b.key)] = (counts[normKey(b.key)] || 0) + 1;
-
-    // Target list: built-in sliders, then one group per extension stage exposing
-    // scrubbable float/int sliders.
     // First (untitled) group = the built-in sliders; no heading so the dropdown
     // trigger shows them plainly ("Exposure"), while extension groups keep a
     // heading so a selection reads "Spektrafilm · Halation · Amount".
     const groups = [{ items: Object.keys(PARAMS).map((k) => ({ value: k, label: PARAMS[k].label })) }];
     const allValues = new Set(groups[0].items.map((o) => o.value));
-    // Core nested sliders (Vignette, Grain, …) — one titled group each.
     try {
       const byGroup = new Map();
       for (const a of da.list() || []) {
@@ -493,71 +504,50 @@ export function activate(api) {
       for (const g of extGroups) { g.items.sort((a, b) => a.label.localeCompare(b.label)); groups.push(g); }
     } catch (_) {}
 
-    const labelCss = { fontSize: "11px", color: tokens.textSecondary, textTransform: "uppercase", letterSpacing: "0.04em" };
-    const noteCss = { fontSize: "10px", color: tokens.textMuted, lineHeight: 1.5 };
-
-    // Live set of bare keys core already uses while editing (never hard-coded).
-    const reservedKeys = reservedKeyMap();
-
     const rows = list.map((b, i) => {
-      const key = b.key ? normKey(b.key) : "";
       const meta = metaFor(b.param) || { step: 1, decimals: 0 };
-      const dup = key && counts[key] > 1;
-      const reservedBy = reservedKeys.get(key);
-      const warn = dup ? "duplicate key" : reservedBy ? "used by " + reservedBy : "";
       // Keep the row readable even if its target's extension is currently absent.
       const rowGroups = allValues.has(b.param)
         ? groups
         : [{ items: [{ value: b.param || "", label: (b.param || "—") + " — unavailable" }] }].concat(groups);
-      const tickTop = { flex: "0 0 auto" };
-      return h("div", { key: i, style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "nowrap" } },
-        h(KeyCapture, { value: key, onCapture: (k) => setRow(i, { key: k }) }),
-        h("span", { style: { color: tokens.textMuted, fontSize: "11px", ...tickTop } }, "→"),
+      return h(Row, { key: b.id, gap: 8 },
+        h("div", { className: "text-[11px]", style: keyCell }, h(ShortcutField, { actionId: ACTION_PREFIX + b.id })),
+        h("span", { className: "text-[11px]", style: { color: tokens.textMuted, flex: "0 0 auto" } }, "→"),
         h("div", { style: { flex: "1 1 auto", minWidth: 0 } },
           h(Select, { value: b.param, groups: rowGroups, onChange: (v) => setRow(i, { param: v }) }),
         ),
-        warn
-          ? h("span", { style: { fontSize: "10px", color: tokens.labelRed, whiteSpace: "nowrap", ...tickTop } }, warn)
-          : null,
-        h("span", { style: { color: tokens.textMuted, fontSize: "10px", ...tickTop } }, "step"),
         h(NumberInput, {
-          value: b.step != null ? b.step : meta.step, width: "60px",
-          step: meta.decimals > 0 ? 0.01 : 1,
-          onChange: (v) => setRow(i, { step: v }),
+          value: b.step > 0 ? b.step : meta.step, width: "60px",
+          step: minStep(meta),
+          min: minStep(meta),
+          title: "Step per wheel notch",
+          onChange: (v) => setRow(i, { step: Math.max(minStep(meta), Number(v) || 0) }),
         }),
         h(Button, { variant: "ghost", size: "sm", onClick: () => removeRow(i), title: "Remove binding", style: { color: tokens.textMuted, flex: "0 0 auto" } }, "✕"),
       );
     });
 
-    return h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } },
-      h("p", { style: noteCss },
-        "Hold a key and roll the mouse wheel over the image to move that slider — no clicking, no dragging. ",
-        "Release the key to commit the change as one undo step. Hold Shift while scrolling for fine steps.",
-      ),
-
-      h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
-        h(Toggle, { checked: enabled, label: "Enable Speed Edit", onChange: (v) => api.settings.set("enabled", v) }),
+    return h(Stack, { gap: 16 },
+      h(Stack, { gap: 10 },
+        h(Toggle, {
+          checked: enabled,
+          label: h("span", { title: "Hold a bound key and roll the wheel over the image to move that slider. Release to commit one undo step; hold Shift for fine steps. Scrubs move the photo's own sliders, not a mask's." }, "Enable Speed Edit"),
+          onChange: (v) => api.settings.set("enabled", v),
+        }),
         h(Toggle, { checked: showHud, label: "Show value readout on the image", onChange: (v) => api.settings.set("showHud", v) }),
         h(Toggle, { checked: invert, label: "Invert wheel direction", onChange: (v) => api.settings.set("invert", v) }),
-        h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
-          h("span", { style: { fontSize: "11px", color: tokens.textPrimary } }, "Fine-step multiplier (Shift)"),
+        h(Field, { label: "Fine-step multiplier (Shift)" },
           h(NumberInput, { value: fineFactor, width: "62px", step: 0.05, onChange: (v) => api.settings.set("fineFactor", clamp(v, 0.02, 1)) }),
         ),
       ),
 
-      h("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-        h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
-          h("span", { style: labelCss }, "Key bindings"),
-          h("div", { style: { display: "flex", gap: "6px" } },
-            h(Button, { variant: "secondary", size: "sm", onClick: addRow }, "+ Add"),
-            h(Button, { variant: "ghost", size: "sm", onClick: () => saveList(DEFAULT_BINDINGS.map((b) => ({ ...b }))) }, "Reset defaults"),
-          ),
+      enabled ? h(Section, {
+        title: "Key bindings",
+        right: h(Row, { gap: 6 },
+          h(Button, { variant: "secondary", size: "sm", onClick: addRow }, "+ Add"),
+          h(Button, { variant: "ghost", size: "sm", onClick: resetRows }, "Reset defaults"),
         ),
-        ...rows,
-        reservedKeys.size
-          ? h("p", { style: noteCss }, "Tip: keys already bound while editing are flagged — currently " + [...reservedKeys.keys()].sort().join(", ") + ".")
-          : null,
-      ),
+      }, ...rows) : null,
     );
   }
 
@@ -570,11 +560,10 @@ export function activate(api) {
   });
 
   cleanup = () => {
-    window.removeEventListener("keydown", onKeyDown, true);
-    window.removeEventListener("keyup", onKeyUp, true);
     window.removeEventListener("wheel", onWheel, wheelOpts);
-    window.removeEventListener("blur", onBlur);
     offSettings();
+    for (const id of registered.keys()) api.unregisterKeybinding(id);
+    registered.clear();
     flushCommit();
     api.unregisterSlot(SLOT_ID);
   };
