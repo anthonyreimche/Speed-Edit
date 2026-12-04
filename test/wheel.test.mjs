@@ -28,12 +28,24 @@ const CONTROLS = {
   contrast: { min: -100, max: 100, step: 1 }, sharpening: { min: 0, max: 150, step: 1 },
 };
 
-function setup(stored = {}) {
+// Local Contrast's Detail as api.params describes it, and core's
+// api.params.format (Safelight 3.2.10) for it: stored 1 shows as 200.
+const DETAIL = "local-contrast.lightness.detail";
+const DESCRIPTORS = {
+  [DETAIL]: {
+    qualifiedKey: DETAIL, localKey: "detail", stageId: "local-contrast.lightness", stageName: "Local Contrast",
+    extensionId: "local-contrast", glslType: "float", default: 1, range: { min: -1, max: 4 }, label: "Detail",
+  },
+};
+const formatDetail = (key, v) => (key === DETAIL ? String(Math.round(v * 100 + 100)) : String(v));
+
+function setup(stored = {}, { format } = {}) {
   const state = {
     photoId: "p1",
     params: { shadows: 0, exposure: 0 },
     paramBag: {},
     setParam: mock.fn((k, v) => { state.params = { ...state.params, [k]: v }; }),
+    setDynParam: mock.fn((k, v) => { state.paramBag = { ...state.paramBag, [k]: v }; }),
     commitEdit: mock.fn(),
   };
   const useDevelopStore = () => state;
@@ -55,7 +67,7 @@ function setup(stored = {}) {
     stores: { useDevelopStore },
     ui: { Button() {}, Select() {}, NumberInput() {}, Toggle() {}, tokens: {} },
     components: { ShortcutField() {} },
-    params: { list: () => [], get: () => undefined },
+    params: { list: () => Object.values(DESCRIPTORS), get: (k) => DESCRIPTORS[k], ...(format && { format }) },
     develop: {
       adjustments: { list: () => [], get: () => 0, set() {} },
       controls: { list: () => [], get: (k) => CONTROLS[k] },
@@ -310,4 +322,22 @@ test("the readout drops trailing zeros the way the Basic panel's slider does", (
   assert.equal(readout(), "Exposure -5 EV");
   for (let i = 0; i < 45; i++) wheel(canvas);
   assert.equal(readout(), "Exposure -0.5 EV");
+});
+
+test("an extension slider reads in its own units where core can say them (Safelight 3.2.10)", (t) => {
+  t.after(deactivate);
+  const { canvas, keydown, wheel, readout } = setup({ bindings: [{ id: "detail", key: "D", param: DETAIL }] }, { format: formatDetail });
+  keydown("D");
+  assert.equal(readout(), "Local Contrast · Detail 200");
+  wheel(canvas);
+  assert.equal(readout(), "Local Contrast · Detail 205");
+});
+
+test("an extension slider reads as stored on a core without api.params.format", (t) => {
+  t.after(deactivate);
+  const { canvas, keydown, wheel, readout } = setup({ bindings: [{ id: "detail", key: "D", param: DETAIL }] });
+  keydown("D");
+  assert.equal(readout(), "Local Contrast · Detail +1");
+  wheel(canvas);
+  assert.equal(readout(), "Local Contrast · Detail +1.05");
 });

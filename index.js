@@ -68,6 +68,7 @@ function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function minStep(meta) { return meta.gridStep > 0 ? meta.gridStep : Math.pow(10, -meta.decimals); }
 function normKey(k) { return typeof k === "string" && k.length === 1 ? k.toUpperCase() : k; }
 function fmtVal(meta, v) {
+  if (meta.format) return meta.format(v);
   let s = String(meta.decimals > 0 ? Number(v.toFixed(meta.decimals)) : Math.round(v));
   if (meta.signed && v > 0) s = "+" + s;
   return meta.unit ? s + " " + meta.unit : s;
@@ -218,6 +219,9 @@ export function activate(api) {
       unit: "",
       dynamic: true,
       def: typeof d.default === "number" ? d.default : 0,
+      // In the slider's own units (Local Contrast's Detail 1.75 reads 275).
+      // Cores before Safelight 3.2.10 have no api.params.format.
+      format: typeof api.params.format === "function" ? (v) => api.params.format(param, v) : null,
     };
   }
   function readVal(param, meta) {
