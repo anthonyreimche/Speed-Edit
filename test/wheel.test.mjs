@@ -4,6 +4,7 @@
 // Run: node --test "test/*.test.mjs"
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { fakeI18n } from "./support/fake-i18n.mjs";
 
 function node(parent = null) {
   return {
@@ -85,6 +86,7 @@ function setup(stored = {}, { format } = {}) {
     registerSlot: (c) => { Hud = c.component; },
     unregisterSlot() {},
     registerSettings() {},
+    i18n: fakeI18n().i18n,
   });
 
   // The develop canvas area: the overlay layer the HUD mounts in, and the

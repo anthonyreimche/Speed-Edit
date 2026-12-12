@@ -3,6 +3,7 @@
 // a ui token rather than a raw CSS variable. Run: node --test "test/*.test.mjs"
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { fakeI18n } from "./support/fake-i18n.mjs";
 
 const listeners = new Map();
 globalThis.window = {
@@ -64,6 +65,7 @@ function host(bindings, stored = {}) {
     registerSlot: (c) => { registered.hud = c.component; },
     unregisterSlot() {},
     registerSettings: (c) => { registered.settings = c.component; },
+    i18n: fakeI18n().i18n,
   });
   return registered;
 }

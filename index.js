@@ -186,6 +186,7 @@ export function activate(api) {
         // can show: Exposure's 0.1 reads +0.3, as the Basic panel prints it.
         decimals: gridStep ? decimalsForStep(gridStep) : PARAMS[param].decimals,
         step: gridStep ? Math.max(PARAMS[param].step, gridStep) : PARAMS[param].step,
+        own: true,
       };
       _coreMeta.set(param, meta);
     }
@@ -245,17 +246,21 @@ export function activate(api) {
   // Heading for a stage's group: the owning extension's name (third-party) and/or
   // the stage name, so the list says WHERE each slider comes from. Falls back to
   // prettified ids on hosts that don't yet provide stageName/extensionName.
-  function groupTitle(d) {
+  function groupTitle(d, t) {
     const stage = d.stageName || prettyId(d.stageId);
-    if (isBuiltinExt(d.extensionId)) return stage || "Built-in";
+    if (isBuiltinExt(d.extensionId)) return stage || t("Built-in");
     const ext = d.extensionName || prettyId(d.extensionId);
     if (ext && stage && ext.toLowerCase() !== stage.toLowerCase()) return ext + " · " + stage;
-    return ext || stage || "Extension";
+    return ext || stage || t("Extension");
   }
+
+  // Speed Edit's own slider names are translated here; another module's come
+  // as that module names them. Undo steps keep the English (meta.label).
+  function shownLabel(meta) { return meta.own ? api.i18n.t(meta.label) : meta.label; }
 
   function labelFor(param) {
     const meta = metaFor(param);
-    return meta ? meta.label : prettyId(param);
+    return meta ? shownLabel(meta) : prettyId(param);
   }
 
   // ── shortcuts: one hold action per binding, dispatched by core ────────────────
@@ -271,7 +276,10 @@ export function activate(api) {
       want.set(ACTION_PREFIX + b.id, b);
       const n = (seen.get(b.param) || 0) + 1;
       seen.set(b.param, n);
-      labelOf.set(b.id, "Scrub " + labelFor(b.param) + (n > 1 ? " (" + n + ")" : ""));
+      // The label names a slider of any module, so it is translated here and
+      // registered again when the language changes.
+      const target = labelFor(b.param);
+      labelOf.set(b.id, n > 1 ? api.i18n.t("Scrub {target} ({number})", { target, number: n }) : api.i18n.t("Scrub {target}", { target }));
     }
     for (const id of [...registered.keys()]) {
       if (want.has(id)) continue;
@@ -320,7 +328,7 @@ export function activate(api) {
   function showHud(meta, value) {
     if (!cfg.showHud) return;
     cancelHide();
-    hud.set({ on: true, label: meta.label, value: fmtVal(meta, value) });
+    hud.set({ on: true, label: shownLabel(meta), value: fmtVal(meta, value) });
   }
 
   // ── input handlers ────────────────────────────────────────────────────────────
@@ -410,6 +418,7 @@ export function activate(api) {
 
   loadConfig();
   const offSettings = api.settings.onChange(() => loadConfig());
+  const offLanguage = api.i18n.onChange(() => syncShortcuts());
 
   // ── HUD overlay (rendered over the Develop canvas) ────────────────────────────
   const setHudRoot = (el) => { hudRoot = el; };
@@ -449,6 +458,7 @@ export function activate(api) {
   // aligned as the Shortcuts page sets them, so the sliders line up row to row.
   const keyCell = { flex: "0 0 auto", minWidth: "9em", display: "flex", justifyContent: "flex-end" };
   function Settings() {
+    const t = api.i18n.useT();
     const [, bump] = React.useReducer((x) => x + 1, 0);
     React.useEffect(() => api.settings.onChange(() => bump()), []);
     // Another extension's slider may have registered since its binding did, so
@@ -480,7 +490,7 @@ export function activate(api) {
     // First (untitled) group = the built-in sliders; no heading so the dropdown
     // trigger shows them plainly ("Exposure"), while extension groups keep a
     // heading so a selection reads "Spektrafilm · Halation · Amount".
-    const groups = [{ items: Object.keys(PARAMS).map((k) => ({ value: k, label: PARAMS[k].label })) }];
+    const groups = [{ items: Object.keys(PARAMS).map((k) => ({ value: k, label: t(PARAMS[k].label) })) }];
     const allValues = new Set(groups[0].items.map((o) => o.value));
     try {
       const byGroup = new Map();
@@ -499,7 +509,7 @@ export function activate(api) {
         // Skip core's own stages — structured-param driven, not paramBag (see metaFor).
         if (isBuiltinExt(d.extensionId)) continue;
         let g = byStage.get(d.stageId);
-        if (!g) { g = { title: groupTitle(d), items: [] }; byStage.set(d.stageId, g); }
+        if (!g) { g = { title: groupTitle(d, t), items: [] }; byStage.set(d.stageId, g); }
         g.items.push({ value: d.qualifiedKey, label: d.label || d.localKey || d.qualifiedKey });
         allValues.add(d.qualifiedKey);
       }
@@ -513,7 +523,7 @@ export function activate(api) {
       // Keep the row readable even if its target's extension is currently absent.
       const rowGroups = allValues.has(b.param)
         ? groups
-        : [{ items: [{ value: b.param || "", label: (b.param || "—") + " — unavailable" }] }].concat(groups);
+        : [{ items: [{ value: b.param || "", label: t("{target} — unavailable", { target: b.param || "—" }) }] }].concat(groups);
       return h(Row, { key: b.id, gap: 8 },
         h("div", { className: "text-[11px]", style: keyCell }, h(ShortcutField, { actionId: ACTION_PREFIX + b.id })),
         h("span", { className: "text-[11px]", style: { color: tokens.textMuted, flex: "0 0 auto" } }, "→"),
@@ -524,10 +534,10 @@ export function activate(api) {
           value: b.step > 0 ? b.step : meta.step, width: "60px",
           step: minStep(meta),
           min: minStep(meta),
-          title: "Step per wheel notch",
+          title: t("Step per wheel notch"),
           onChange: (v) => setRow(i, { step: Math.max(minStep(meta), Number(v) || 0) }),
         }),
-        h(Button, { variant: "ghost", size: "sm", onClick: () => removeRow(i), title: "Remove binding", style: { color: tokens.textMuted, flex: "0 0 auto" } }, "✕"),
+        h(Button, { variant: "ghost", size: "sm", onClick: () => removeRow(i), title: t("Remove binding"), style: { color: tokens.textMuted, flex: "0 0 auto" } }, "✕"),
       );
     });
 
@@ -535,21 +545,21 @@ export function activate(api) {
       h(Stack, { gap: 10 },
         h(Toggle, {
           checked: enabled,
-          label: h("span", { title: "Hold a bound key and roll the wheel over the image to move that slider. Release to commit one undo step; hold Shift for fine steps. Scrubs move the photo's own sliders, not a mask's." }, "Enable Speed Edit"),
+          label: h("span", { title: t("Hold a bound key and roll the wheel over the image to move that slider. Release to commit one undo step; hold Shift for fine steps. Scrubs move the photo's own sliders, not a mask's.") }, t("Enable Speed Edit")),
           onChange: (v) => api.settings.set("enabled", v),
         }),
-        h(Toggle, { checked: showHud, label: "Show value readout on the image", onChange: (v) => api.settings.set("showHud", v) }),
-        h(Toggle, { checked: invert, label: "Invert wheel direction", onChange: (v) => api.settings.set("invert", v) }),
-        h(Field, { label: "Fine-step multiplier (Shift)" },
+        h(Toggle, { checked: showHud, label: t("Show value readout on the image"), onChange: (v) => api.settings.set("showHud", v) }),
+        h(Toggle, { checked: invert, label: t("Invert wheel direction"), onChange: (v) => api.settings.set("invert", v) }),
+        h(Field, { label: t("Fine-step multiplier (Shift)") },
           h(NumberInput, { value: fineFactor, width: "62px", step: 0.05, onChange: (v) => api.settings.set("fineFactor", clamp(v, 0.02, 1)) }),
         ),
       ),
 
       enabled ? h(Section, {
-        title: "Key bindings",
+        title: t("Key bindings"),
         right: h(Row, { gap: 6 },
-          h(Button, { variant: "secondary", size: "sm", onClick: addRow }, "+ Add"),
-          h(Button, { variant: "ghost", size: "sm", onClick: resetRows }, "Reset defaults"),
+          h(Button, { variant: "secondary", size: "sm", onClick: addRow }, t("+ Add")),
+          h(Button, { variant: "ghost", size: "sm", onClick: resetRows }, t("Reset defaults")),
         ),
       }, ...rows) : null,
     );
@@ -566,6 +576,7 @@ export function activate(api) {
   cleanup = () => {
     window.removeEventListener("wheel", onWheel, wheelOpts);
     offSettings();
+    offLanguage();
     for (const id of registered.keys()) api.unregisterKeybinding(id);
     registered.clear();
     flushCommit();

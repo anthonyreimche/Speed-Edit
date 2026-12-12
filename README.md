@@ -65,9 +65,19 @@ goes inert and is marked *unavailable* until it returns.
 - Safelight's own shortcuts come first: a key one of them uses never starts a
   scrub, and keys typed into a text field are left to the field.
 
+## Languages
+
+From 1.2.0, on Safelight 3.2.11 or newer, Preferences ▸ Speed Edit, the
+readout and the shortcuts' names follow Safelight's language: English, French,
+German, Simplified Chinese and Traditional Chinese. The translations are in
+`locales/`, keyed by the English text. Another extension's slider keeps the
+name that extension gives it, and Undo's step names stay in English, because
+they are saved with the edit.
+
 ## Requirements
 
-Safelight 3.2.9 or later, for hold shortcuts (`minAppVersion` 3.2.9).
+Safelight 3.2.11 or later, for the interface's language (`minAppVersion`
+3.2.11); hold shortcuts came in 3.2.9.
 
 ## Licence
 
